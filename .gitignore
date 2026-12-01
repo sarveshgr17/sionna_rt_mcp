@@ -45,3 +45,5 @@ scratch/
 # OS-specific files
 .DS_Store
 Thumbs.db
+
+repomix-output*
