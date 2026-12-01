@@ -1,5 +1,4 @@
 import {
-  ComparisonResult,
   EnvironmentReport,
   ExperimentDetails,
   ListExperimentsResponse,
@@ -101,19 +100,6 @@ export const mcpClient = {
   async getExperimentDetails(experimentId: string): Promise<ExperimentDetails> {
     return this.callTool<ExperimentDetails>("get_experiment_details", {
       experiment_id: experimentId,
-    });
-  },
-
-  // 7. compare_experiments
-  async compareExperiments(
-    experimentIdA: string,
-    experimentIdB: string,
-    generateHeatmaps: boolean = true
-  ): Promise<ComparisonResult> {
-    return this.callTool<ComparisonResult>("compare_experiments", {
-      experiment_id_a: experimentIdA,
-      experiment_id_b: experimentIdB,
-      generate_heatmaps: generateHeatmaps,
     });
   },
 

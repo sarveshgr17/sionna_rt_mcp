@@ -147,49 +147,6 @@ def format_simulation_result(res: Dict[str, Any]) -> str:
     return "\n".join(l for l in lines if l)
 
 
-def format_comparison_result(res: Dict[str, Any]) -> str:
-    """Formats experiment comparison metrics and diverging difference heatmaps."""
-    lines = [
-        "MCP: Experiment comparison completed.\n",
-        f"  Baseline (A):    {res.get('experiment_a_id')}",
-        f"  Modified (B):    {res.get('experiment_b_id')}",
-        f"  Convention:      {res.get('difference_convention', 'Difference = B - A')}",
-        f"  Scene:           {res.get('scene_name')}",
-    ]
-
-    rss_diff = res.get("rss_difference_metrics", {})
-    gain_diff = res.get("path_gain_difference_metrics", {})
-
-    mean_d_rss = rss_diff.get("mean_difference") if rss_diff else res.get("mean_delta_rss_dbm")
-    min_d_rss = rss_diff.get("min_difference") if rss_diff else res.get("min_delta_rss_dbm")
-    max_d_rss = rss_diff.get("max_difference") if rss_diff else res.get("max_delta_rss_dbm")
-    mean_d_gain = gain_diff.get("mean_difference") if gain_diff else res.get("mean_delta_path_gain_db")
-
-    lines.append("\n  Delta Metrics (B - A):")
-    if mean_d_rss is not None:
-        lines.append(f"    Mean Delta RSS:       {mean_d_rss:+.2f} dBm")
-    if min_d_rss is not None:
-        lines.append(f"    Min Delta RSS:        {min_d_rss:+.2f} dBm")
-    if max_d_rss is not None:
-        lines.append(f"    Max Delta RSS:        {max_d_rss:+.2f} dBm")
-    if mean_d_gain is not None:
-        lines.append(f"    Mean Delta Path Gain: {mean_d_gain:+.2f} dB")
-
-    b_stronger = rss_diff.get("b_stronger_cells")
-    b_weaker = rss_diff.get("b_weaker_cells")
-    if b_stronger is not None and b_weaker is not None:
-        lines.append(f"    Cells B > A (stronger): {b_stronger:,}")
-        lines.append(f"    Cells B < A (weaker):   {b_weaker:,}")
-
-    artifacts = res.get("artifacts") or res.get("heatmaps") or res.get("artifact_paths", {})
-    if artifacts:
-        lines.append("\n  Generated Difference Artifacts:")
-        for k, path in artifacts.items():
-            lines.append(f"    {k}: {path}")
-
-    return "\n".join(lines)
-
-
 def format_experiment_details(res: Dict[str, Any]) -> str:
     """Formats detailed experiment metadata."""
     cov = res.get("coverage_metrics", {}).get("coverage_percentage", 0.0)
@@ -278,11 +235,10 @@ Natural Language Examples:
   • "Run a point-to-point simulation from [0, -10, 5] to [0, 10, 5] at 3.5 GHz."
   • "Show my previous experiments."
   • "Give me details of experiment ID experiment_..."
-  • "Compare experiment_A with experiment_B."
 
 Local CLI Controls:
   /help      Show this command guide
-  /tools     List all 7 MCP tools discovered from the server
+  /tools     List all 6 MCP tools discovered from the server
   /context   Display active session parameters and last experiment
   /reset     Clear conversation session context and start fresh
   /exit      Exit the terminal interface (or type 'exit' / 'quit')

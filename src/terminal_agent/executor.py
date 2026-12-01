@@ -23,7 +23,6 @@ from src.terminal_agent.parser import (
     extract_tx_power,
 )
 from src.terminal_agent.presenter import (
-    format_comparison_result,
     format_environment_status,
     format_experiment_details,
     format_experiments_list,
@@ -36,7 +35,6 @@ from src.terminal_agent.presenter import (
 from src.terminal_agent.validator import (
     DEFAULT_RADIO_MAP_CONFIG,
     DEFAULT_SIMULATION_CONFIG,
-    validate_compare_experiments_args,
     validate_get_experiment_args,
     validate_radio_map_args,
     validate_simulation_args,
@@ -145,30 +143,6 @@ class AgentExecutor:
                 return ExecutionResult(format_experiment_details(res))
             except MCPClientError as exc:
                 return ExecutionResult(f"Error retrieving experiment details: {exc}")
-
-        elif intent == IntentType.COMPARE_EXPERIMENTS:
-            val = validate_compare_experiments_args(
-                extracted,
-                last_exp_id=self.context.last_experiment_id,
-                previous_exp_id=self.context.previous_experiment_id,
-            )
-            if val.needs_clarification:
-                self.context.set_pending_clarification(
-                    intent=IntentType.COMPARE_EXPERIMENTS,
-                    current_params=val.arguments,
-                    param_name=val.missing_param,  # type: ignore
-                    question=val.clarification_prompt,  # type: ignore
-                )
-                return ExecutionResult(f"Assistant: {val.clarification_prompt}")
-            try:
-                ack = format_understanding_acknowledgment(
-                    "Experiment comparison",
-                    {"Baseline (A)": val.arguments["experiment_id_a"], "Modified (B)": val.arguments["experiment_id_b"]},
-                )
-                res = await self.client.call_tool("compare_experiments", val.arguments)
-                return ExecutionResult(f"{ack}\n\n{format_comparison_result(res)}")
-            except MCPClientError as exc:
-                return ExecutionResult(f"Error comparing experiments: {exc}")
 
         elif intent == IntentType.RUN_SIMULATION:
             is_explicit_followup = bool(
@@ -340,40 +314,6 @@ class AgentExecutor:
             except MCPClientError as exc:
                 return ExecutionResult(f"Simulation failed: {exc}")
 
-        elif intent == IntentType.COMPARE_EXPERIMENTS:
-            if param_name == "experiment_id_a":
-                exp_ids = extract_experiment_ids(text)
-                if exp_ids:
-                    params["experiment_id_a"] = exp_ids[0]
-                    if len(exp_ids) >= 2:
-                        params["experiment_id_b"] = exp_ids[1]
-                else:
-                    params["experiment_id_a"] = text.strip()
-
-                if "experiment_id_b" not in params:
-                    self.context.set_pending_clarification(
-                        intent=IntentType.COMPARE_EXPERIMENTS,
-                        current_params=params,
-                        param_name="experiment_id_b",
-                        question=f"Baseline is set to '{params['experiment_id_a']}'. What is Experiment B?",
-                    )
-                    return ExecutionResult(f"Assistant: Baseline set to '{params['experiment_id_a']}'. What is Experiment B?")
-
-            elif param_name == "experiment_id_b":
-                exp_ids = extract_experiment_ids(text)
-                params["experiment_id_b"] = exp_ids[0] if exp_ids else text.strip()
-
-            self.context.clear_pending()
-            val = validate_compare_experiments_args(params)
-            if not val.is_valid:
-                return ExecutionResult(f"Validation error: {val.error_message}")
-
-            try:
-                res = await self.client.call_tool("compare_experiments", val.arguments)
-                return ExecutionResult(format_comparison_result(res))
-            except MCPClientError as exc:
-                return ExecutionResult(f"Error comparing experiments: {exc}")
-
         elif intent == IntentType.GET_EXPERIMENT_DETAILS:
             exp_ids = extract_experiment_ids(text)
             target_id = exp_ids[0] if exp_ids else text.strip()
@@ -409,8 +349,6 @@ class AgentExecutor:
             elif tool_name == "run_simulation":
                 self.context.update_last_simulation(args, res)
                 return ExecutionResult(format_simulation_result(res))
-            elif tool_name == "compare_experiments":
-                return ExecutionResult(format_comparison_result(res))
             return ExecutionResult(json.dumps(res, indent=2))
         except MCPClientError as exc:
             return ExecutionResult(f"Tool execution failed: {exc}")

@@ -7,7 +7,6 @@ import { Overview } from "@/pages/Overview";
 import { PointToPoint } from "@/pages/PointToPoint";
 import { RadioMaps } from "@/pages/RadioMaps";
 import { Experiments } from "@/pages/Experiments";
-import { CompareExperiments } from "@/pages/CompareExperiments";
 import { SystemDiagnostics } from "@/pages/SystemDiagnostics";
 
 const queryClient = new QueryClient({
@@ -30,7 +29,6 @@ export function App() {
               <Route path="/p2p" element={<PointToPoint />} />
               <Route path="/radio-maps" element={<RadioMaps />} />
               <Route path="/experiments" element={<Experiments />} />
-              <Route path="/compare" element={<CompareExperiments />} />
               <Route path="/system" element={<SystemDiagnostics />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

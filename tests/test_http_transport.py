@@ -96,9 +96,8 @@ class TestHTTPTransport(unittest.TestCase):
                         "generate_radio_map",
                         "list_experiments",
                         "get_experiment_details",
-                        "compare_experiments",
                     ]
-                    self.assertEqual(len(discovered_names), 7)
+                    self.assertEqual(len(discovered_names), 6)
                     for tool_name in expected_tools:
                         self.assertIn(tool_name, discovered_names)
 

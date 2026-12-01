@@ -98,7 +98,7 @@ class TestFullStackE2E(unittest.TestCase):
         data = res.json()
         self.assertEqual(data["status"], "ok")
         self.assertTrue(data["mcp_connected"])
-        self.assertEqual(data["tool_count"], 7)
+        self.assertEqual(data["tool_count"], 6)
         tool_names = [t["name"] for t in data["tools"]]
         for expected in [
             "check_environment",
@@ -107,7 +107,6 @@ class TestFullStackE2E(unittest.TestCase):
             "generate_radio_map",
             "list_experiments",
             "get_experiment_details",
-            "compare_experiments",
         ]:
             self.assertIn(expected, tool_names)
 
@@ -255,32 +254,6 @@ class TestFullStackE2E(unittest.TestCase):
         details = details_res.json()["data"]
         self.assertEqual(details["experiment_id"], target_id)
         self.assertIn("array_shapes", details)
-
-    def test_07_compare_experiments_workflow(self):
-        """Verify compare_experiments calculates difference (B - A) across matching grids."""
-        list_res = self.client.post("/api/mcp/call", json={"name": "list_experiments", "arguments": {}})
-        exps = list_res.json()["data"]["experiments"]
-        if len(exps) >= 2:
-            exp_a = exps[0]["experiment_id"]
-            exp_b = exps[1]["experiment_id"]
-            # Even if different, test tool invocation or identical comparison
-            comp_res = self.client.post(
-                "/api/mcp/call",
-                json={
-                    "name": "compare_experiments",
-                    "arguments": {
-                        "experiment_id_a": exp_a,
-                        "experiment_id_b": exp_a, # Self-comparison is guaranteed compatible
-                        "generate_heatmaps": False,
-                    },
-                },
-            )
-            self.assertEqual(comp_res.status_code, 200)
-            comp_data = comp_res.json()["data"]
-            self.assertEqual(comp_data["status"], "success")
-            self.assertIn("B - A", comp_data["difference_convention"])
-            mean_val = comp_data["rss_difference_metrics"].get("mean_difference", comp_data["rss_difference_metrics"].get("mean_diff_db", 0.0))
-            self.assertAlmostEqual(mean_val, 0.0, delta=0.01)
 
     def test_08_error_handling_invalid_input(self):
         """Verify error responses for invalid inputs or unknown tools."""

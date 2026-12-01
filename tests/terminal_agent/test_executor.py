@@ -19,7 +19,6 @@ class TestAgentExecutor(unittest.IsolatedAsyncioTestCase):
             "generate_radio_map": AsyncMock(description="Generate radio map"),
             "list_experiments": AsyncMock(description="List experiments"),
             "get_experiment_details": AsyncMock(description="Get experiment details"),
-            "compare_experiments": AsyncMock(description="Compare experiments"),
         }
         self.context = SessionContext()
         self.executor = AgentExecutor(mcp_client=self.mock_client, context=self.context)

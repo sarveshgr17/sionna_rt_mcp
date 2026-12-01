@@ -68,22 +68,6 @@ class TestImportIdentity(unittest.TestCase):
             "ExperimentStore class identity must be identical across import paths.",
         )
 
-    def test_05_experiment_comparator_identity(self):
-        """Verify ExperimentComparator class identity matches between src and root imports."""
-        import src.experiment_comparator as src_mod
-        import experiment_comparator as root_mod
-
-        self.assertIs(
-            src_mod.ExperimentComparator,
-            root_mod.ExperimentComparator,
-            "ExperimentComparator class identity must be identical across import paths.",
-        )
-        self.assertIs(
-            src_mod.ComparisonResult,
-            root_mod.ComparisonResult,
-            "ComparisonResult class identity must be identical across import paths.",
-        )
-
     def test_06_point_to_point_simulation_identities(self):
         """Verify SimulationConfig, SimulationEngine, SimulationResult identities."""
         import src.config as src_cfg

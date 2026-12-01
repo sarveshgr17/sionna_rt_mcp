@@ -1,122 +1,107 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
-import { 
-  Box, 
-  ChevronDown, 
-  Code2, 
-  FileText, 
-  ExternalLink,
-  Cpu,
-  User
-} from "lucide-react";
-import { useEnvironment, useMcpHealth } from "@/hooks/useMcp";
+import { Box, ChevronDown, ExternalLink, Menu } from "lucide-react";
+import { useMcpHealth } from "@/hooks/useMcp";
 import { useActiveScene } from "@/context/SceneContext";
 
-export function Header() {
+const PAGE_TITLES: Record<string, string> = {
+  "/":            "Overview",
+  "/p2p":         "Point-to-Point",
+  "/radio-maps":  "Radio Maps",
+  "/experiments": "Experiments",
+  "/system":      "System & Diagnostics",
+};
+
+interface HeaderProps {
+  onOpenMobileNav?: () => void;
+}
+
+export function Header({ onOpenMobileNav }: HeaderProps) {
   const location = useLocation();
   const { data: health } = useMcpHealth();
-  const { data: env } = useEnvironment();
   const { activeScene, setActiveScene, allScenes } = useActiveScene();
 
-  // Page titles
-  const getBreadcrumb = () => {
-    switch (location.pathname) {
-      case "/":
-        return "Workstation";
-      case "/p2p":
-        return "Point-to-Point Simulation";
-      case "/radio-maps":
-        return "Radio Maps";
-      case "/experiments":
-        return "Experiments Archive";
-      case "/compare":
-        return "Compare Experiments";
-      case "/system":
-        return "System / Environment Diagnostics";
-      default:
-        return "Workstation";
-    }
-  };
-
+  const pageTitle = PAGE_TITLES[location.pathname] ?? "Overview";
   const isConnected = health?.mcp_connected ?? false;
-  const backendName = env?.backend || "llvm_ad_mono_polarized";
+  const isBusy = health?.status === "busy";
 
   return (
-    <header className="h-12 border-b border-border bg-white px-4 flex items-center justify-between select-none">
-      {/* Left: Breadcrumbs & Engine Indicators */}
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-          <Link to="/" className="hover:text-slate-800 transition-colors">Sionna Lab</Link>
-          <span>/</span>
-          <span className="text-slate-800 font-semibold">{getBreadcrumb()}</span>
+    <header className="h-12 border-b border-border bg-surface px-4 sm:px-5 flex items-center justify-between gap-4 sticky top-0 z-20 shrink-0">
+      {/* Left: Mobile trigger + Breadcrumb */}
+      <div className="flex items-center gap-3 min-w-0">
+        {onOpenMobileNav && (
+          <button
+            type="button"
+            onClick={onOpenMobileNav}
+            aria-label="Open navigation"
+            className="lg:hidden p-1.5 rounded border border-border text-slate-500 hover:text-slate-800 hover:bg-chrome"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        )}
+
+        <div className="flex items-center gap-1.5 text-xs min-w-0">
+          <Link to="/" className="text-slate-400 hover:text-slate-700 transition-colors hidden sm:inline shrink-0">
+            Sionna Lab
+          </Link>
+          <span className="hidden sm:inline text-border-strong">/</span>
+          <span className="text-slate-800 font-semibold text-sm truncate">
+            {pageTitle}
+          </span>
         </div>
+      </div>
 
-        <div className="h-4 w-[1px] bg-border mx-1" />
-
-        {/* Scene Selector Dropdown */}
-        <div className="flex items-center gap-1 px-2.5 py-1 bg-parchment-subtle rounded border border-border text-xs font-mono text-slate-700 hover:bg-parchment transition-colors">
-          <Box className="w-3.5 h-3.5 text-rust shrink-0" />
-          <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider">Scene:</span>
+      {/* Right: Scene Selector + Status + Docs */}
+      <div className="flex items-center gap-2 shrink-0">
+        {/* Global Scene Selector */}
+        <div className="relative flex items-center">
+          <Box className="w-3.5 h-3.5 text-cobalt absolute left-2.5 pointer-events-none" />
           <select
             value={activeScene}
             onChange={(e) => setActiveScene(e.target.value)}
             aria-label="Active 3D Scene"
-            className="bg-transparent font-semibold text-slate-800 text-xs focus:outline-none cursor-pointer pr-1"
+            className="appearance-none pl-7 pr-6 py-1 bg-chrome hover:bg-border-subtle rounded border border-border text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-cobalt/20 focus:border-cobalt cursor-pointer transition-colors"
           >
             {allScenes.map((s) => (
               <option key={s.name} value={s.name}>
-                {s.name}
+                {s.label}
               </option>
             ))}
           </select>
-          <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none" />
+          <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2 pointer-events-none" />
         </div>
 
-        {/* Engine Variant Pill */}
-        <div className="flex items-center gap-1.5 px-2 py-1 bg-parchment-subtle rounded border border-border text-xs font-mono text-slate-600">
-          <Code2 className="w-3 h-3 text-slate-500" />
-          <span>{backendName}</span>
-        </div>
-      </div>
-
-      {/* Right: Simulator Status & Actions */}
-      <div className="flex items-center gap-3">
-        {/* Status indicator */}
-        <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold flex items-center gap-1.5 border ${
-          isConnected 
-            ? "bg-green-50 text-green-700 border-green-200" 
-            : "bg-red-50 text-red-700 border-red-200"
-        }`}>
-          <span className={`w-2 h-2 rounded-full ${isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"}`} />
-          {isConnected ? "SIMULATOR READY" : "SIMULATOR OFFLINE"}
-        </div>
-
-        {/* Documentation link */}
-        <a 
-          href="https://nvlabs.github.io/sionna/" 
-          target="_blank" 
-          rel="noreferrer"
-          className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 rounded border border-border bg-white hover:bg-parchment transition-colors"
-        >
-          <FileText className="w-3.5 h-3.5 text-slate-500" />
-          <span>Docs</span>
-        </a>
-
-        {/* MCP Inspector button */}
-        <Link 
+        {/* Simulator Status Pill */}
+        <Link
           to="/system"
-          className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 rounded border border-border bg-white hover:bg-parchment transition-colors"
+          title="View runtime & MCP diagnostics"
+          className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors ${
+            isBusy
+              ? "bg-signal-amberBg text-amber-800 border-amber-200"
+              : isConnected
+              ? "bg-signal-emeraldBg text-emerald-700 border-emerald-200 hover:bg-emerald-100/70"
+              : "bg-signal-crimsonBg text-red-700 border-red-200 hover:bg-red-100/70"
+          }`}
         >
-          <Cpu className="w-3.5 h-3.5 text-rust" />
-          <span>MCP Inspector</span>
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              isBusy ? "bg-signal-amber" : isConnected ? "bg-signal-emerald" : "bg-signal-crimson"
+            }`}
+          />
+          <span>{isBusy ? "Simulating" : isConnected ? "Ready" : "Offline"}</span>
         </Link>
 
-        {/* User avatar */}
-        <div className="w-7 h-7 rounded-full bg-rust flex items-center justify-center text-white shadow-sm ring-1 ring-rust/20">
-          <User className="w-4 h-4" />
-        </div>
+        {/* Docs */}
+        <a
+          href="https://nvlabs.github.io/sionna/rt/"
+          target="_blank"
+          rel="noreferrer"
+          className="btn-secondary hidden md:inline-flex"
+        >
+          <span>Docs</span>
+          <ExternalLink className="w-3 h-3 text-slate-400" />
+        </a>
       </div>
     </header>
   );
 }
-

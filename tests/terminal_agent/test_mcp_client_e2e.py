@@ -75,9 +75,8 @@ class TestMCPClientAndTerminalE2E(unittest.TestCase):
                     "generate_radio_map",
                     "list_experiments",
                     "get_experiment_details",
-                    "compare_experiments",
                 ]
-                self.assertEqual(len(tools), 7)
+                self.assertEqual(len(tools), 6)
                 for tool_name in expected:
                     self.assertIn(tool_name, tools)
                     self.assertIn(tool_name, client.tool_schemas)

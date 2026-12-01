@@ -204,58 +204,6 @@ export interface ExperimentDetails extends ExperimentSummary {
   artifact_paths: RadioMapArtifactPaths;
 }
 
-// 7. compare_experiments
-export interface MetricStats {
-  mean_diff_db?: number;
-  min_diff_db?: number;
-  max_diff_db?: number;
-  std_diff_db?: number;
-  mean_difference?: number;
-  min_difference?: number;
-  max_difference?: number;
-  std_difference?: number;
-  total_cells: number;
-  valid_cells: number;
-  invalid_cells: number;
-  valid_cells_percentage: number;
-}
-
-export interface ComparisonResult {
-  status: string;
-  difference_convention: string; // "B - A"
-  experiment_a_id: string;
-  experiment_b_id: string;
-  scene_name: string;
-  measurement_height: number;
-  frequency_a_hz: number;
-  frequency_b_hz: number;
-  frequency_match: boolean;
-  grid_dimensions: [number, number];
-  cell_size: [number, number];
-  region_bounds: [number, number, number, number];
-  total_cells: number;
-  valid_cells: number;
-  invalid_cells: number;
-  valid_cells_percentage: number;
-  rss_difference_metrics: MetricStats;
-  path_gain_difference_metrics: MetricStats;
-  heatmaps?: {
-    rss_diff?: string;
-    path_gain_diff?: string;
-  };
-  artifacts?: {
-    rss_diff?: string;
-    path_gain_diff?: string;
-    comparison_data?: string;
-    metadata?: string;
-  };
-  heatmaps_available?: {
-    rss_diff: boolean;
-    path_gain_diff: boolean;
-  };
-  comparison_timestamp: string;
-}
-
 // Dashboard Recent Runs Telemetry
 export interface RecentRunItem {
   id: string;

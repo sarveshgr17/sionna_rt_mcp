@@ -21,7 +21,6 @@ class IntentType(str, Enum):
     GENERATE_RADIO_MAP = "generate_radio_map"
     LIST_EXPERIMENTS = "list_experiments"
     GET_EXPERIMENT_DETAILS = "get_experiment_details"
-    COMPARE_EXPERIMENTS = "compare_experiments"
 
     # 3. Conversational / Local CLI Commands
     CONFIRMATION = "confirmation"
@@ -64,15 +63,6 @@ _LIST_SCENES_PATTERNS = [
     re.compile(r"\b(list\s+scenes?|show\s+scenes?|available\s+scenes?|get\s+scenes?)\b", re.IGNORECASE),
     re.compile(r"\b(which\s+scenes?|what\s+scenes?|default\s+scene)\b", re.IGNORECASE),
     re.compile(r"\b(what\s+3d\s+models|3d\s+scenes?)\b", re.IGNORECASE),
-]
-
-_COMPARE_EXPERIMENTS_PATTERNS = [
-    re.compile(r"\bcompare\s+(?:the\s+)?last\s+two\s+(?:radio\s*maps?|maps?|experiments?)\b", re.IGNORECASE),
-    re.compile(r"\bcompare\s+this\s+map\s+with\s+(?:my\s+)?previous\s+map\b", re.IGNORECASE),
-    re.compile(r"\bcompare\s+(?:experiments?|runs?|results?|maps?)\b", re.IGNORECASE),
-    re.compile(r"\bcompare\s+experiment_\w+\s+(?:with|and|to)\s+experiment_\w+\b", re.IGNORECASE),
-    re.compile(r"\b(?:diff|difference)\s+(?:between\s+)?experiment_\w+", re.IGNORECASE),
-    re.compile(r"\bdifference\s+heatmaps?\b", re.IGNORECASE),
 ]
 
 _GET_EXPERIMENT_PATTERNS = [
@@ -159,12 +149,7 @@ def classify_intent(
         if re.search(r"\b(\d+|simple_reflector|isotropic|dipole|directional)\b", cleaned, re.IGNORECASE):
             return IntentType.CLARIFICATION
 
-    # 4. Compare Experiments
-    for pattern in _COMPARE_EXPERIMENTS_PATTERNS:
-        if pattern.search(cleaned):
-            return IntentType.COMPARE_EXPERIMENTS
-
-    # 5. Get Experiment Details (check before List Experiments)
+    # 4. Get Experiment Details (check before List Experiments)
     for pattern in _GET_EXPERIMENT_PATTERNS:
         if pattern.search(cleaned):
             return IntentType.GET_EXPERIMENT_DETAILS

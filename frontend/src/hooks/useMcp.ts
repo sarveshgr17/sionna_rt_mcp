@@ -86,17 +86,3 @@ export function useGenerateRadioMap() {
   });
 }
 
-export function useCompareExperiments() {
-  return useMutation({
-    mutationFn: ({
-      experimentIdA,
-      experimentIdB,
-      generateHeatmaps = true,
-    }: {
-      experimentIdA: string;
-      experimentIdB: string;
-      generateHeatmaps?: boolean;
-    }) => mcpClient.compareExperiments(experimentIdA, experimentIdB, generateHeatmaps),
-  });
-}
-

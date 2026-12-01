@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Grid, Eye, RefreshCw, ZoomIn, Layers, Maximize2, Crosshair } from "lucide-react";
+import { Grid, RefreshCw, Maximize2, Crosshair } from "lucide-react";
 import { useSceneGeometry } from "@/hooks/useMcp";
 import { SceneMesh } from "@/types/mcp";
 
@@ -37,6 +37,17 @@ const ITU_PALETTE: Record<
   "reflector-mat": { color: 0x38bdf8, roughness: 0.2, metalness: 0.8 },
 };
 
+function disposeObject3D(obj: THREE.Object3D) {
+  if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
+    obj.geometry?.dispose();
+    if (Array.isArray(obj.material)) {
+      obj.material.forEach((m) => m.dispose());
+    } else {
+      obj.material?.dispose();
+    }
+  }
+}
+
 export function RayTracingVisualizer3D({
   txPosition,
   rxPosition,
@@ -47,43 +58,47 @@ export function RayTracingVisualizer3D({
   const [showGrid, setShowGrid] = useState(true);
   const [viewMode, setViewMode] = useState<"focus" | "fit_scene" | "top" | "side">("focus");
 
-  // Three.js Core Refs
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const gridHelperRef = useRef<THREE.GridHelper | null>(null);
 
-  // Group Refs
   const geometryGroupRef = useRef<THREE.Group>(new THREE.Group());
   const markersGroupRef = useRef<THREE.Group>(new THREE.Group());
 
-  // Fetch real 3D mesh geometry from the backend adapter
+  // Latest positions ref for initial framing without rebuilding geometry
+  const latestPosRef = useRef({ txPosition, rxPosition });
+  latestPosRef.current = { txPosition, rxPosition };
+
   const { data: geomData, isLoading: geomLoading } = useSceneGeometry(sceneName);
 
-  // --------------------------------------------------------------------------
   // 1. One-time Setup: Scene, Camera, Renderer, Controls, Lighting
-  // --------------------------------------------------------------------------
   useEffect(() => {
-    if (!mountRef.current) return;
-    const width = mountRef.current.clientWidth;
-    const height = mountRef.current.clientHeight || 400;
+    const container = mountRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || 600;
+    const height = container.clientHeight || 380;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0f1319");
+    scene.background = new THREE.Color("#0B1120");
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 8000);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+    });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = false; // keep fast on web
-    mountRef.current.replaceChildren(renderer.domElement);
+    renderer.shadowMap.enabled = false;
+    container.replaceChildren(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Architectural Lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
     scene.add(ambientLight);
 
@@ -98,7 +113,6 @@ export function RayTracingVisualizer3D({
     fillLight.position.set(-300, 200, -300);
     scene.add(fillLight);
 
-    // Add Scene Hierarchy Groups
     const geomGroup = geometryGroupRef.current;
     const markGroup = markersGroupRef.current;
     geomGroup.clear();
@@ -106,7 +120,6 @@ export function RayTracingVisualizer3D({
     scene.add(geomGroup);
     scene.add(markGroup);
 
-    // OrbitControls
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
@@ -115,7 +128,6 @@ export function RayTracingVisualizer3D({
     controls.minDistance = 2;
     controlsRef.current = controls;
 
-    // Render loop
     let animId: number;
     const animate = () => {
       animId = requestAnimationFrame(animate);
@@ -126,47 +138,44 @@ export function RayTracingVisualizer3D({
 
     const handleResize = () => {
       if (!mountRef.current) return;
-      const newWidth = mountRef.current.clientWidth;
-      const newHeight = mountRef.current.clientHeight || 400;
+      const newWidth = mountRef.current.clientWidth || 600;
+      const newHeight = mountRef.current.clientHeight || 380;
       camera.aspect = newWidth / newHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(newWidth, newHeight);
     };
 
-    window.addEventListener("resize", handleResize);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
 
     return () => {
       cancelAnimationFrame(animId);
-      window.removeEventListener("resize", handleResize);
+      resizeObserver.disconnect();
       controls.dispose();
       renderer.dispose();
     };
   }, []);
 
-  // --------------------------------------------------------------------------
   // 2. Camera Positioning Logic
-  // --------------------------------------------------------------------------
   const setCameraPosition = useCallback(
     (mode: "focus" | "fit_scene" | "top" | "side") => {
       const camera = cameraRef.current;
       const controls = controlsRef.current;
       if (!camera || !controls) return;
 
-      const threeTx = toThree(txPosition);
-      const threeRx = toThree(rxPosition);
+      const threeTx = toThree(latestPosRef.current.txPosition);
+      const threeRx = toThree(latestPosRef.current.rxPosition);
       const midX = (threeTx.x + threeRx.x) / 2;
       const midY = (threeTx.y + threeRx.y) / 2;
       const midZ = (threeTx.z + threeRx.z) / 2;
       const span = Math.max(threeTx.distanceTo(threeRx), 40);
 
       if (mode === "focus") {
-        // Aerial elevated view above local rooftops looking down into the simulation area
         const camElevation = Math.max(threeTx.y + 70, midY + span * 0.9, 90);
         const camDist = span * 1.35;
         camera.position.set(midX + camDist * 0.85, camElevation, midZ + camDist * 0.85);
         controls.target.set(midX, midY, midZ);
       } else if (mode === "fit_scene") {
-        // Frame entire 3D city bounding box
         if (geomData?.bbox) {
           const bMin = geomData.bbox.min;
           const bMax = geomData.bbox.max;
@@ -200,64 +209,58 @@ export function RayTracingVisualizer3D({
       controls.update();
       setViewMode(mode);
     },
-    [txPosition, rxPosition, geomData]
+    [geomData]
   );
 
-  // --------------------------------------------------------------------------
-  // 3. Geometry Update: Real 3D Building & Terrain Meshes
-  // --------------------------------------------------------------------------
+  // 3. Build 3D Scene Geometry ONLY when sceneName or geomData changes
   useEffect(() => {
     const group = geometryGroupRef.current;
     const scene = sceneRef.current;
     if (!group || !scene) return;
 
-    // Clear previous geometries and meshes
     while (group.children.length > 0) {
       const child = group.children[0];
       group.remove(child);
-      if (child instanceof THREE.Mesh) {
-        child.geometry?.dispose();
-        if (Array.isArray(child.material)) {
-          child.material.forEach((m) => m.dispose());
-        } else {
-          child.material?.dispose();
-        }
-      }
+      disposeObject3D(child);
     }
 
-    // Ground Grid Helper setup
     if (gridHelperRef.current) {
       scene.remove(gridHelperRef.current);
       gridHelperRef.current.dispose();
       gridHelperRef.current = null;
     }
 
-    const threeTx = toThree(txPosition);
-    const threeRx = toThree(rxPosition);
+    const threeTx = toThree(latestPosRef.current.txPosition);
+    const threeRx = toThree(latestPosRef.current.rxPosition);
     const midX = (threeTx.x + threeRx.x) / 2;
     const midZ = (threeTx.z + threeRx.z) / 2;
     const span = Math.max(threeTx.distanceTo(threeRx), 40);
 
     const gridSize = geomData?.bbox
-      ? Math.max(160, Math.ceil(Math.max(
-          Math.abs(geomData.bbox.max[0] - geomData.bbox.min[0]),
-          Math.abs(geomData.bbox.max[2] - geomData.bbox.min[2])
-        ) * 0.75 / 20) * 20)
-      : Math.max(120, Math.ceil(span * 3 / 10) * 10);
+      ? Math.max(
+          160,
+          Math.ceil(
+            (Math.max(
+              Math.abs(geomData.bbox.max[0] - geomData.bbox.min[0]),
+              Math.abs(geomData.bbox.max[2] - geomData.bbox.min[2])
+            ) *
+              0.75) /
+              20
+          ) * 20
+        )
+      : Math.max(120, Math.ceil((span * 3) / 10) * 10);
 
     const grid = new THREE.GridHelper(
       gridSize,
       Math.min(80, Math.max(20, Math.floor(gridSize / 10))),
-      0x475569,
-      0x1e293b
+      0x334155,  // cool slate major lines
+      0x1E293B   // dark navy minor lines
     );
-    // Slight Y offset to prevent Z-fighting with ground surface
     grid.position.set(midX, 0.05, midZ);
     grid.visible = showGrid;
     scene.add(grid);
     gridHelperRef.current = grid;
 
-    // Render real 3D mesh geometry from Sionna RT
     if (geomData?.meshes && geomData.meshes.length > 0) {
       geomData.meshes.forEach((m: SceneMesh) => {
         if (!m.vertices || m.vertices.length === 0) return;
@@ -275,18 +278,16 @@ export function RayTracingVisualizer3D({
           m.name.toLowerCase() === "floor";
 
         if (isGround) {
-          // Terrain / Ground Material
           const groundMat = new THREE.MeshStandardMaterial({
-            color: 0x141b24,
+            color: 0x161e29,
             roughness: 0.95,
             metalness: 0.05,
             side: THREE.DoubleSide,
           });
           const mesh = new THREE.Mesh(geom, groundMat);
-          mesh.position.y = -0.05; // Drop slightly to eliminate Z-fighting
+          mesh.position.y = -0.05;
           group.add(mesh);
         } else {
-          // Architectural Building Material
           const pal = ITU_PALETTE[m.material.toLowerCase()] || {
             color: 0x5a6978,
             roughness: 0.6,
@@ -305,130 +306,86 @@ export function RayTracingVisualizer3D({
           const mesh = new THREE.Mesh(geom, buildingMat);
           group.add(mesh);
 
-          // Add crisp building edge lines for structures with moderate face counts
           if (m.faces && m.faces.length < 18000) {
             const edges = new THREE.EdgesGeometry(geom, 28);
             const lineMat = new THREE.LineBasicMaterial({
               color: 0x94a3b8,
               transparent: true,
-              opacity: 0.32,
+              opacity: 0.28,
             });
-            const wire = new THREE.LineSegments(edges, lineMat);
-            group.add(wire);
+            group.add(new THREE.LineSegments(edges, lineMat));
           }
         }
       });
-    } else {
-      // Fallback schematic buildings while loading or offline
-      const addBuilding = (
-        x: number,
-        y: number,
-        z: number,
-        w: number,
-        h: number,
-        d: number,
-        color = 0x243242,
-        wireColor = 0x38bdf8
-      ) => {
-        const geom = new THREE.BoxGeometry(w, h, d);
-        const mat = new THREE.MeshStandardMaterial({
-          color,
-          roughness: 0.5,
-          metalness: 0.3,
-        });
-        const mesh = new THREE.Mesh(geom, mat);
-        mesh.position.set(x, y + h / 2, z);
-        group.add(mesh);
-
-        const edges = new THREE.EdgesGeometry(geom);
-        const lMat = new THREE.LineBasicMaterial({ color: wireColor, transparent: true, opacity: 0.4 });
-        const wire = new THREE.LineSegments(edges, lMat);
-        wire.position.copy(mesh.position);
-        group.add(wire);
-      };
-
-      if (sceneName === "munich") {
-        addBuilding(20, 0, -40, 20, 50, 20, 0x334155, 0xf97316);
-        addBuilding(-15, 0, -40, 20, 50, 20, 0x334155, 0xf97316);
-        addBuilding(5, 0, -60, 34, 30, 48, 0x1e293b, 0x64748b);
-        addBuilding(-50, 0, -10, 28, 24, 28, 0x1e293b, 0x38bdf8);
-      } else if (sceneName === "san_francisco") {
-        addBuilding(0, 0, 0, 100, 35, 100, 0x334155, 0x38bdf8);
-        addBuilding(55, 0, -55, 65, 50, 65, 0x1e293b, 0xf97316);
-        addBuilding(-65, 0, 45, 75, 40, 75, 0x1e293b, 0x64748b);
-      } else {
-        addBuilding(0, 0, -18, 90, 25, 12, 0x1e293b, 0x38bdf8);
-        addBuilding(0, 0, 18, 90, 25, 12, 0x1e293b, 0x38bdf8);
-      }
     }
 
-    // Set initial camera view
     setCameraPosition("focus");
-  }, [geomData, sceneName, setCameraPosition, txPosition, rxPosition, showGrid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geomData, sceneName, setCameraPosition]);
 
-  // --------------------------------------------------------------------------
-  // 4. Markers & Rays Update: TX Beacon, RX Beacon, Ground Stems, Rays
-  // --------------------------------------------------------------------------
+  // 4. Toggle Grid Visibility without rebuilding meshes
+  useEffect(() => {
+    if (gridHelperRef.current) {
+      gridHelperRef.current.visible = showGrid;
+    }
+  }, [showGrid]);
+
+  // 5. Update TX/RX Markers & Propagation Paths
   useEffect(() => {
     const group = markersGroupRef.current;
     if (!group) return;
 
-    // Clear markers
     while (group.children.length > 0) {
       const child = group.children[0];
       group.remove(child);
-      if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
-        child.geometry?.dispose();
-      }
+      disposeObject3D(child);
     }
 
     const threeTx = toThree(txPosition);
     const threeRx = toThree(rxPosition);
     const span = Math.max(threeTx.distanceTo(threeRx), 30);
 
-    // TX Marker (Glowing Orange Sphere)
+    // TX Beacon — Navy-blue sphere (high contrast against dark buildings)
     const txRadius = Math.max(1.2, span * 0.022);
     const txGeom = new THREE.SphereGeometry(txRadius, 20, 20);
     const txMat = new THREE.MeshStandardMaterial({
-      color: 0xf97316,
-      emissive: 0xea580c,
-      emissiveIntensity: 0.85,
+      color: 0x3B66B0,     // luminous navy blue
+      emissive: 0x1E3A6D,
+      emissiveIntensity: 0.9,
     });
     const txMesh = new THREE.Mesh(txGeom, txMat);
     txMesh.position.copy(threeTx);
     group.add(txMesh);
 
-    // TX Ground Stem (Dashed vertical line down to Y=0)
     if (threeTx.y > 0.5) {
       const txStemGeom = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(threeTx.x, 0, threeTx.z),
         threeTx,
       ]);
       const txStemMat = new THREE.LineDashedMaterial({
-        color: 0xf97316,
+        color: 0x3B66B0,   // navy blue stem
         dashSize: 1.0,
         gapSize: 0.6,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.6,
       });
       const txStem = new THREE.Line(txStemGeom, txStemMat);
       txStem.computeLineDistances();
       group.add(txStem);
     }
 
-    // RX Marker (Glowing Cyan Box)
+    // RX Beacon (Cyan cube)
     const rxBoxSize = Math.max(1.5, span * 0.028);
     const rxGeom = new THREE.BoxGeometry(rxBoxSize, rxBoxSize, rxBoxSize);
     const rxMat = new THREE.MeshStandardMaterial({
       color: 0x06b6d4,
       emissive: 0x0891b2,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.8,
     });
     const rxMesh = new THREE.Mesh(rxGeom, rxMat);
     rxMesh.position.copy(threeRx);
     group.add(rxMesh);
 
-    // RX Ground Stem
     if (threeRx.y > 0.5) {
       const rxStemGeom = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(threeRx.x, 0, threeRx.z),
@@ -439,40 +396,35 @@ export function RayTracingVisualizer3D({
         dashSize: 0.8,
         gapSize: 0.5,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.6,
       });
       const rxStem = new THREE.Line(rxStemGeom, rxStemMat);
       rxStem.computeLineDistances();
       group.add(rxStem);
     }
 
-    // Direct Line-of-Sight (LOS) Ray
+    // LOS ray: navy-blue when paths resolved, dim slate otherwise
     const losGeom = new THREE.BufferGeometry().setFromPoints([threeTx, threeRx]);
     const losMat = new THREE.LineBasicMaterial({
-      color: 0xf97316,
-      linewidth: 3,
+      color: paths.length > 0 ? 0x2E58A6 : 0x475569,
+      transparent: paths.length === 0,
+      opacity: paths.length > 0 ? 1 : 0.4,
     });
-    const losLine = new THREE.Line(losGeom, losMat);
-    group.add(losLine);
+    group.add(new THREE.Line(losGeom, losMat));
 
-    // Secondary / Reflected Rays (if paths or scene features exist)
+    // Secondary Multipath indicators (schematic arc for non-LOS paths)
     if (paths && paths.length > 1) {
-      // Color-code secondary paths
-      paths.slice(1, 5).forEach((p, idx) => {
-        const offsetMultiplier = (idx + 1) * 0.25;
-        // Construct approximate bounce point based on path distance
+      paths.slice(1, 5).forEach((_p, idx) => {
         const midPoint = new THREE.Vector3(
-          (threeTx.x + threeRx.x) / 2 + (idx % 2 === 0 ? span * 0.35 : -span * 0.35),
+          (threeTx.x + threeRx.x) / 2 + (idx % 2 === 0 ? span * 0.3 : -span * 0.3),
           Math.max(threeTx.y, threeRx.y) * 0.65,
-          (threeTx.z + threeRx.z) / 2 + (idx % 2 === 0 ? span * 0.25 : -span * 0.25)
+          (threeTx.z + threeRx.z) / 2 + (idx % 2 === 0 ? span * 0.22 : -span * 0.22)
         );
-
         const rayGeom = new THREE.BufferGeometry().setFromPoints([threeTx, midPoint, threeRx]);
         const rayMat = new THREE.LineDashedMaterial({
-          color: idx === 0 ? 0x38bdf8 : 0xa855f7,
+          color: idx === 0 ? 0x38bdf8 : 0x7DD3FC, // cyan / light-blue multipath
           dashSize: 1.2,
           gapSize: 0.8,
-          linewidth: 2,
         });
         const rayLine = new THREE.Line(rayGeom, rayMat);
         rayLine.computeLineDistances();
@@ -481,120 +433,108 @@ export function RayTracingVisualizer3D({
     }
   }, [txPosition, rxPosition, paths]);
 
-  const toggleGrid = () => {
-    if (gridHelperRef.current) {
-      gridHelperRef.current.visible = !showGrid;
-      setShowGrid(!showGrid);
-    }
-  };
-
   return (
-    <div className="relative rounded-md overflow-hidden border border-slate-800 bg-terminal shadow-technical">
-      {/* Visualizer Top Bar */}
-      <div className="absolute top-0 left-0 right-0 z-10 px-3 py-2 bg-terminal-surface/90 backdrop-blur border-b border-terminal-border flex items-center justify-between text-xs font-mono text-slate-300">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-slate-200">3D Ray-Tracing Visualizer</span>
+    <div className="rounded overflow-hidden border border-viewport-border bg-viewport-bg shadow-technical flex flex-col">
+      {/* Viewport Toolbar */}
+      <div className="px-3 py-2 bg-viewport-chrome border-b border-viewport-border flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <div className="flex items-center gap-2.5">
+          <span className="font-medium text-viewport-text">3D Scene Viewport</span>
           {geomLoading ? (
-            <span className="text-[10px] font-mono text-amber-400 animate-pulse flex items-center gap-1">
-              <RefreshCw className="w-3 h-3 animate-spin" /> Loading Real 3D Mesh...
+            <span className="text-[11px] text-signal-amber inline-flex items-center gap-1">
+              <RefreshCw className="w-3 h-3 animate-spin" />
+              Loading geometry…
             </span>
           ) : geomData?.meshes?.length ? (
-            <span className="text-[10px] font-mono text-teal-400 bg-teal-950/70 border border-teal-800/80 px-2 py-0.5 rounded flex items-center gap-1.5 shadow-sm">
-              <Layers className="w-3 h-3 text-teal-400" />
-              <span>
-                REAL 3D MESH ({geomData.total_faces.toLocaleString()} faces, {geomData.meshes.length} objects)
-              </span>
+            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+              {geomData.meshes.length} meshes · {geomData.total_faces.toLocaleString()} faces
             </span>
-          ) : (
-            <span className="text-[10px] text-slate-400">Cartesian Isometric View</span>
-          )}
+          ) : null}
         </div>
 
-        {/* Viewport Action Controls */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
+            type="button"
             onClick={() => setCameraPosition("focus")}
-            title="Focus on Transmitter & Receiver"
-            className={`px-2 py-0.5 rounded text-[10px] border transition-colors flex items-center gap-1 ${
+            title="Focus on TX and RX"
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors inline-flex items-center gap-1 ${
               viewMode === "focus"
-                ? "bg-rust text-white border-rust font-bold"
-                : "border-slate-700 text-slate-400 hover:text-white"
+                ? "bg-cobalt text-white"
+                : "text-slate-400 hover:text-white hover:bg-slate-800"
             }`}
           >
             <Crosshair className="w-3 h-3" />
-            <span>Focus TX/RX</span>
+            <span>Focus</span>
           </button>
           <button
+            type="button"
             onClick={() => setCameraPosition("fit_scene")}
-            title="Frame Entire City Scene"
-            className={`px-2 py-0.5 rounded text-[10px] border transition-colors flex items-center gap-1 ${
+            title="Fit full scene"
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors inline-flex items-center gap-1 ${
               viewMode === "fit_scene"
-                ? "bg-slate-700 text-white border-slate-500 font-bold"
-                : "border-slate-700 text-slate-400 hover:text-white"
+                ? "bg-slate-700 text-white"
+                : "text-slate-400 hover:text-white hover:bg-slate-800"
             }`}
           >
             <Maximize2 className="w-3 h-3" />
-            <span>Fit Scene</span>
+            <span>Fit</span>
           </button>
           <button
+            type="button"
             onClick={() => setCameraPosition("top")}
-            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               viewMode === "top"
-                ? "bg-slate-700 text-white border-slate-500 font-bold"
-                : "border-slate-700 text-slate-400 hover:text-white"
+                ? "bg-slate-700 text-white"
+                : "text-slate-400 hover:text-white hover:bg-slate-800"
             }`}
           >
-            Top (XY)
+            Top
           </button>
           <button
+            type="button"
             onClick={() => setCameraPosition("side")}
-            className={`px-2 py-0.5 rounded text-[10px] border transition-colors ${
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               viewMode === "side"
-                ? "bg-slate-700 text-white border-slate-500 font-bold"
-                : "border-slate-700 text-slate-400 hover:text-white"
+                ? "bg-slate-700 text-white"
+                : "text-slate-400 hover:text-white hover:bg-slate-800"
             }`}
           >
-            Side (XZ)
+            Side
           </button>
           <button
-            onClick={toggleGrid}
-            title="Toggle Ground Grid"
-            className={`p-1 rounded border transition-colors ${
+            type="button"
+            onClick={() => setShowGrid((g) => !g)}
+            title="Toggle ground grid"
+            className={`p-1.5 rounded transition-colors ${
               showGrid
-                ? "bg-slate-700 text-white border-slate-500"
-                : "border-slate-700 text-slate-400 hover:text-white"
+                ? "bg-slate-700 text-white"
+                : "text-slate-500 hover:text-white hover:bg-slate-800"
             }`}
           >
-            <Grid className="w-3 h-3" />
+            <Grid className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
       {/* 3D WebGL Canvas */}
-      <div ref={mountRef} className="w-full h-[400px] cursor-grab active:cursor-grabbing" />
+      <div className="relative flex-1 min-h-0">
+        <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing min-h-[320px]" />
 
-      {/* Floating Coordinate Labels & Overlays */}
-      <div className="absolute top-12 left-3 z-10 space-y-1 pointer-events-none text-[10px] font-mono text-slate-400">
-        <div className="bg-slate-900/85 px-2 py-0.5 rounded border border-slate-700/60 inline-flex items-center gap-2 text-slate-300">
-          <span>+X [East] →</span>
-          <span>+Y [North] ↑</span>
-          <span>+Z [Up]</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 bg-slate-900/85 px-1.5 py-0.5 rounded border border-orange-500/40 text-orange-400">
-            <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" /> TX [
-            {txPosition.map((v) => v.toFixed(1)).join(", ")}]
+        {/* Coordinate HUD */}
+        <div className="absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none text-[11px] font-mono">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 bg-viewport-bg/85 px-2 py-0.5 rounded text-[#8EB0E6] border border-viewport-border">
+              <span className="w-2 h-2 rounded-full bg-[#3B66B0]" />
+              TX [{txPosition.map((v) => v.toFixed(1)).join(", ")}]
+            </span>
+            <span className="inline-flex items-center gap-1.5 bg-viewport-bg/85 px-2 py-0.5 rounded text-cyan-300 border border-viewport-border">
+              <span className="w-2 h-2 rounded-sm bg-cyan-400" />
+              RX [{rxPosition.map((v) => v.toFixed(1)).join(", ")}]
+            </span>
+          </div>
+          <span className="hidden sm:inline bg-viewport-bg/75 px-2 py-0.5 rounded text-slate-500 border border-viewport-border">
+            Drag to orbit · Right-drag to pan · Scroll to zoom
           </span>
-          <span className="inline-flex items-center gap-1 bg-slate-900/85 px-1.5 py-0.5 rounded border border-cyan-500/40 text-cyan-400">
-            <span className="w-2 h-2 rounded-sm bg-cyan-500 inline-block" /> RX [
-            {rxPosition.map((v) => v.toFixed(1)).join(", ")}]
-          </span>
         </div>
-      </div>
-
-      {/* Viewport Control Instructions */}
-      <div className="absolute bottom-2 right-3 z-10 pointer-events-none text-[10px] font-mono text-slate-500 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800">
-        Left-drag: Orbit • Right-drag: Pan • Scroll: Zoom
       </div>
     </div>
   );

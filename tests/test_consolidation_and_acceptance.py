@@ -39,7 +39,6 @@ from src.terminal_agent.parser import (
     extract_tx_power,
 )
 from src.terminal_agent.validator import (
-    validate_compare_experiments_args,
     validate_coordinates,
     validate_get_experiment_args,
     validate_radio_map_args,
@@ -167,7 +166,6 @@ class TestPhase11AcceptanceScenarios(unittest.IsolatedAsyncioTestCase):
             "generate_radio_map": MagicMock(description="2D spatial radio coverage map"),
             "list_experiments": MagicMock(description="List saved simulation experiments"),
             "get_experiment_details": MagicMock(description="Get experiment details and artifact paths"),
-            "compare_experiments": MagicMock(description="Compare two experiments"),
         }
         self.context = SessionContext()
         self.executor = AgentExecutor(mcp_client=self.mock_client, context=self.context)
@@ -366,30 +364,6 @@ class TestPhase11AcceptanceScenarios(unittest.IsolatedAsyncioTestCase):
         self.assertIn("experiment_20261104_1001", res.output)
         self.assertIn("experiment_20261104_1002", res.output)
         self.mock_client.call_tool.assert_awaited_with("list_experiments", {})
-
-    async def test_scenario_09_compare_last_two_radio_maps(self):
-        # Setup context with previous and last experiment IDs
-        self.context.previous_experiment_id = "experiment_20261104_1001"
-        self.context.last_experiment_id = "experiment_20261104_1002"
-
-        # 9. "Compare the last two radio maps."
-        self.mock_client.call_tool.return_value = {
-            "experiment_a_id": "experiment_20261104_1001",
-            "experiment_b_id": "experiment_20261104_1002",
-            "difference_convention": "Difference = B - A",
-            "scene_name": "simple_reflector",
-            "rss_difference_metrics": {
-                "mean_difference": 1.25,
-                "min_difference": -5.0,
-                "max_difference": 6.2,
-            },
-            "heatmap_paths": {"rss_difference_heatmap": "C:/fake/diff.png"},
-        }
-        res = await self.executor.execute_instruction("Compare the last two radio maps.")
-        self.assertIn("Experiment comparison completed", res.output)
-        self.assertIn("Baseline (A):    experiment_20261104_1001", res.output)
-        self.assertIn("Modified (B):    experiment_20261104_1002", res.output)
-        self.assertIn("Mean Delta RSS:       +1.25 dBm", res.output)
 
     async def test_scenario_10_change_transmitter_position_and_regenerate(self):
         # Setup initial map

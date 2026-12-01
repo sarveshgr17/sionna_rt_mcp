@@ -23,7 +23,6 @@ from src.radio_map_engine import RadioMapEngine
 from src.radio_map_result import RadioMapResult
 from src.radio_map_formatter import RadioMapFormatter
 from src.experiment_store import ExperimentStore
-from src.experiment_comparator import ExperimentComparator, ComparisonResult
 from src.mcp_server import create_mcp_server, ToolError
 
 
@@ -415,73 +414,6 @@ class TestStorageReliability(unittest.TestCase):
 
         with self.assertRaises(FileExistsError):
             self.store.save_experiment(res, experiment_id="fixed_test_id")
-
-
-class TestComparisonReliability(unittest.TestCase):
-    """Area E: Strict rejection of spatially incompatible experiments."""
-
-    def setUp(self):
-        self.temp_dir = tempfile.mkdtemp(prefix="test_comp_rel_")
-        self.store = ExperimentStore(storage_dir=self.temp_dir)
-        self.comparator = ExperimentComparator(experiment_store=self.store)
-
-    def tearDown(self):
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def _save_custom_result(self, **kwargs) -> str:
-        defaults = dict(
-            scene_name="simple_reflector",
-            frequency_hz=3.5e9,
-            tx_position=(0.0, -10.0, 5.0),
-            tx_power_dbm=30.0,
-            tx_orientation_deg=(0.0, 0.0, 0.0),
-            antenna_type="isotropic",
-            antenna_pattern="iso",
-            polarization="V",
-            measurement_height=1.5,
-            region_bounds=(-10.0, 10.0, -10.0, 10.0),
-            cell_size=(5.0, 5.0),
-            grid_dimensions=(3, 3),
-            solver_parameters={},
-            rss_watts=np.ones((3, 3)) * 1e-4,
-            path_gain_linear=np.ones((3, 3)) * 1e-5,
-            cell_centers=np.zeros((3, 3, 3)),
-        )
-        defaults.update(kwargs)
-        res = RadioMapResult(**defaults)
-        return self.store.save_experiment(res)
-
-    def test_reject_grid_dimension_mismatch(self):
-        """Reject comparison between (3, 3) and (4, 4) grids."""
-        id_a = self._save_custom_result(grid_dimensions=(3, 3), rss_watts=np.ones((3, 3)), path_gain_linear=np.ones((3, 3)), cell_centers=np.zeros((3, 3, 3)))
-        id_b = self._save_custom_result(grid_dimensions=(4, 4), rss_watts=np.ones((4, 4)), path_gain_linear=np.ones((4, 4)), cell_centers=np.zeros((4, 4, 3)))
-        with self.assertRaises(ValueError) as ctx:
-            self.comparator.compare_experiments(id_a, id_b, generate_heatmaps=False)
-        self.assertIn("grid_dimensions differ", str(ctx.exception))
-
-    def test_reject_cell_size_mismatch(self):
-        """Reject comparison between cell_size (5.0, 5.0) and (2.5, 2.5)."""
-        id_a = self._save_custom_result(cell_size=(5.0, 5.0))
-        id_b = self._save_custom_result(cell_size=(2.5, 2.5))
-        with self.assertRaises(ValueError) as ctx:
-            self.comparator.compare_experiments(id_a, id_b, generate_heatmaps=False)
-        self.assertIn("cell_size differs", str(ctx.exception))
-
-    def test_reject_measurement_height_mismatch(self):
-        """Reject comparison between height 1.5m and 5.0m."""
-        id_a = self._save_custom_result(measurement_height=1.5)
-        id_b = self._save_custom_result(measurement_height=5.0)
-        with self.assertRaises(ValueError) as ctx:
-            self.comparator.compare_experiments(id_a, id_b, generate_heatmaps=False)
-        self.assertIn("measurement_height differs", str(ctx.exception))
-
-    def test_reject_scene_mismatch(self):
-        """Reject comparison between different geometric scenes."""
-        id_a = self._save_custom_result(scene_name="simple_reflector")
-        id_b = self._save_custom_result(scene_name="munich")
-        with self.assertRaises(ValueError) as ctx:
-            self.comparator.compare_experiments(id_a, id_b, generate_heatmaps=False)
-        self.assertIn("scene_name differs", str(ctx.exception))
 
 
 if __name__ == "__main__":

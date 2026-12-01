@@ -15,8 +15,6 @@ Supported Tools:
      render heatmaps, and persist the experiment.
    - list_experiments: Retrieve metadata summaries of saved experiments.
    - get_experiment_details: Retrieve detailed metadata and artifact paths for an experiment.
-   - compare_experiments: Calculate spatial differences (B - A) between two experiments
-     and generate diverging difference heatmaps.
 """
 
 from datetime import datetime, timezone
@@ -60,7 +58,6 @@ def _harmonize_module_aliases() -> None:
         "radio_map_result",
         "radio_map_formatter",
         "experiment_store",
-        "experiment_comparator",
     ]:
         src_name = f"src.{mod_name}"
         if src_name in sys.modules and mod_name not in sys.modules:
@@ -184,11 +181,6 @@ try:
     from src.experiment_store import ExperimentStore
 except (ImportError, ModuleNotFoundError):
     from experiment_store import ExperimentStore
-
-try:
-    from src.experiment_comparator import ComparisonResult, ExperimentComparator
-except (ImportError, ModuleNotFoundError):
-    from experiment_comparator import ComparisonResult, ExperimentComparator
 
 _harmonize_module_aliases()
 
@@ -980,93 +972,6 @@ def create_mcp_server(
             logger.error("Failed to retrieve experiment details: %s", exc, exc_info=True)
             raise ToolError(f"Failed to retrieve experiment details: {exc}")
 
-    @server.tool()
-    def compare_experiments(
-        experiment_id_a: Annotated[
-            str,
-            Field(description="Identifier of baseline/reference Experiment A."),
-        ],
-        experiment_id_b: Annotated[
-            str,
-            Field(description="Identifier of modified/new Experiment B."),
-        ],
-        generate_heatmaps: Annotated[
-            bool,
-            Field(description="Whether to generate diverging difference heatmap PNG images."),
-        ] = True,
-        generate_heatmap: Annotated[
-            Optional[bool],
-            Field(description="Alias for generate_heatmaps."),
-        ] = None,
-    ) -> Dict[str, Any]:
-        """Compare two saved radio-map experiments and calculate spatial differences (B - A).
-
-        Computes received power difference (delta_rss_dbm = RSS_B - RSS_A) and path gain
-        difference (delta_path_gain_db = Gain_B - Gain_A) across matching spatial grid cells.
-        Enforces spatial compatibility: scene name, measurement height, grid dimensions,
-        cell size, and bounding coordinates must match within tolerance.
-
-        Interpretation:
-            - Positive (> 0 dB): Experiment B has stronger received power / higher gain.
-            - Negative (< 0 dB): Experiment B has weaker received power / lower gain.
-            - Zero (== 0 dB): Both experiments have identical power / gain.
-
-        Args:
-            experiment_id_a: Baseline experiment identifier.
-            experiment_id_b: Modified experiment identifier.
-            generate_heatmaps: Whether to render and save difference heatmaps.
-
-        Returns:
-            dict: Structured comparison result including difference convention,
-                  summary metrics, and generated heatmap artifact paths.
-        """
-        if not isinstance(experiment_id_a, str) or not experiment_id_a.strip():
-            raise ToolError("experiment_id_a must be a non-empty string.")
-        if not isinstance(experiment_id_b, str) or not experiment_id_b.strip():
-            raise ToolError("experiment_id_b must be a non-empty string.")
-
-        try:
-            store = ExperimentStore()
-            comparator = ExperimentComparator(experiment_store=store)
-            do_generate = generate_heatmaps if generate_heatmap is None else generate_heatmap
-            comp = comparator.compare_experiments(
-                experiment_a_id=experiment_id_a.strip(),
-                experiment_b_id=experiment_id_b.strip(),
-                generate_heatmaps=bool(do_generate),
-            )
-
-            return {
-                "status": "success",
-                "difference_convention": comp.difference_convention,
-                "experiment_a_id": comp.experiment_a_id,
-                "experiment_b_id": comp.experiment_b_id,
-                "scene_name": comp.scene_name,
-                "measurement_height": comp.measurement_height,
-                "frequency_a_hz": comp.frequency_a_hz,
-                "frequency_b_hz": comp.frequency_b_hz,
-                "frequency_match": comp.frequency_match,
-                "grid_dimensions": list(comp.grid_dimensions),
-                "cell_size": list(comp.cell_size),
-                "region_bounds": list(comp.region_bounds),
-                "total_cells": comp.rss_metrics["total_cells"],
-                "valid_cells": comp.rss_metrics["valid_cells"],
-                "invalid_cells": comp.rss_metrics["invalid_cells"],
-                "valid_cells_percentage": comp.rss_metrics["valid_cells_percentage"],
-                "rss_difference_metrics": comp.rss_metrics,
-                "path_gain_difference_metrics": comp.path_gain_metrics,
-                "heatmaps": comp.heatmap_paths,
-                "artifacts": comp.heatmap_paths,
-                "heatmaps_available": comp.heatmaps_available,
-                "comparison_timestamp": comp.comparison_timestamp,
-            }
-        except FileNotFoundError as exc:
-            raise ToolError(f"Experiment not found: {exc}")
-        except ValueError as exc:
-            # Spatial mismatch or invalid ID
-            raise ToolError(f"Comparison failed: {exc}")
-        except Exception as exc:
-            logger.error("Experiment comparison failed: %s", exc, exc_info=True)
-            raise ToolError(f"Experiment comparison failed: {exc}")
 
     # Compatibility mapping for tool introspection across SDK variants
     if hasattr(server, "_tool_manager") and hasattr(server._tool_manager, "_tools"):

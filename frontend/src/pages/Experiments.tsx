@@ -1,414 +1,342 @@
-import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
-  FolderGit2,
-  Search,
-  Filter,
-  RefreshCw,
-  ArrowUpDown,
-  ExternalLink,
-  Layers,
-  MapPin,
-  Calendar,
-  X,
-  GitCompare,
-  Download,
   Play,
-  Box,
+  RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
 import { useExperimentDetails, useExperiments } from "@/hooks/useMcp";
 import { useActiveScene } from "@/context/SceneContext";
-import { ExperimentSummary } from "@/types/mcp";
 import { mcpClient } from "@/services/mcp/client";
 
 export function Experiments() {
-  const navigate = useNavigate();
-  const { data: expData, isLoading, refetch } = useExperiments();
-  const { activeScene, setActiveScene, currentSceneConfig, allScenes } = useActiveScene();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { data: expData, isLoading, isFetching, refetch } = useExperiments();
+  const { activeScene } = useActiveScene();
+
+  const initialId = searchParams.get("id");
+  const [selectedId, setSelectedId] = useState<string | null>(initialId);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterBand, setFilterBand] = useState<"all" | "sub6" | "mmwave">("all");
-  const [sceneScope, setSceneScope] = useState<"active" | "all">("active");
+  const [sceneScope, setSceneScope] = useState<"all" | "active">("all");
 
-  const { data: details, isLoading: detailsLoading } = useExperimentDetails(selectedId || undefined);
+  useEffect(() => {
+    const paramId = searchParams.get("id");
+    if (paramId) setSelectedId(paramId);
+  }, [searchParams]);
+
+  const closeDrawer = () => {
+    setSelectedId(null);
+    if (searchParams.has("id")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("id");
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeDrawer();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+
+  const { data: details, isLoading: detailsLoading } = useExperimentDetails(
+    selectedId || undefined
+  );
 
   const experiments = expData?.experiments || [];
 
   const filteredExperiments = experiments.filter((exp) => {
-    // 1. Scene scoping (defaults to active scene selected in navbar)
     if (sceneScope === "active" && exp.scene_name.toLowerCase() !== activeScene.toLowerCase()) {
       return false;
     }
-
-    const matchesSearch =
-      exp.experiment_id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (exp.experiment_name && exp.experiment_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      exp.scene_name.toLowerCase().includes(searchTerm.toLowerCase());
-
-    if (!matchesSearch) return false;
-
-    if (filterBand === "sub6") {
-      return exp.frequency_hz < 6e9;
-    } else if (filterBand === "mmwave") {
-      return exp.frequency_hz >= 6e9;
+    const q = searchTerm.trim().toLowerCase();
+    if (q) {
+      const matchesSearch =
+        exp.experiment_id.toLowerCase().includes(q) ||
+        (exp.experiment_name && exp.experiment_name.toLowerCase().includes(q)) ||
+        exp.scene_name.toLowerCase().includes(q);
+      if (!matchesSearch) return false;
     }
+    if (filterBand === "sub6") return exp.frequency_hz < 6e9;
+    if (filterBand === "mmwave") return exp.frequency_hz >= 6e9;
     return true;
   });
-
-  const activeSceneExpCount = experiments.filter(
-    (e) => e.scene_name.toLowerCase() === activeScene.toLowerCase()
-  ).length;
 
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold font-sans text-slate-900 tracking-tight">
-              Experiment Storage Library
-            </h1>
-            <span className="badge-tech bg-parchment-subtle text-slate-600">
-              {experiments.length} EXPERIMENTS ARCHIVED
-            </span>
-          </div>
+          <h1 className="text-lg font-semibold text-slate-900 tracking-tight">Experiments</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Numerical radio maps and coverage grids synchronized with active scene: <strong className="text-rust">{currentSceneConfig.label}</strong>
+            {experiments.length} saved radio map coverage studies
           </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <Link
-            to="/radio-maps"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-rust hover:bg-rust-hover rounded transition-colors shadow-technical"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            <span>+ New Experiment in {activeScene}</span>
-          </Link>
-          <button
-            onClick={() => refetch()}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-slate-700 hover:text-slate-900 rounded border border-border bg-white hover:bg-parchment transition-colors shadow-technical"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
-            <span>Reload Library</span>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button type="button" onClick={() => refetch()} className="btn-secondary" title="Reload">
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
           </button>
+          <Link to="/radio-maps" className="btn-primary py-1.5 text-xs">
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>New Radio Map</span>
+          </Link>
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 card-technical p-3">
+      {/* Filters */}
+      <div className="card-technical px-3 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={`Search ${activeScene} experiments, IDs, or bands...`}
-            className="w-full pl-9 pr-3 py-1.5 text-xs font-mono rounded border border-border bg-parchment-subtle/50 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-rust"
+            placeholder="Search by name, ID, or scene…"
+            className="field-input pl-9 text-xs"
           />
         </div>
-
-        <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
-          {/* Scene Scope Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500 text-[11px] uppercase">Scene:</span>
-            <button
-              onClick={() => setSceneScope("active")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors flex items-center gap-1.5 ${
-                sceneScope === "active"
-                  ? "bg-rust text-white font-bold"
-                  : "bg-parchment-subtle text-slate-600 hover:bg-parchment"
-              }`}
-            >
-              <Box className="w-3 h-3" />
-              <span>Active: {activeScene} ({activeSceneExpCount})</span>
-            </button>
-            <button
-              onClick={() => setSceneScope("all")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors ${
-                sceneScope === "all"
-                  ? "bg-rust text-white font-bold"
-                  : "bg-parchment-subtle text-slate-600 hover:bg-parchment"
-              }`}
-            >
-              All Scenes ({experiments.length})
-            </button>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="inline-flex rounded border border-border bg-chrome p-0.5">
+            <button type="button" onClick={() => setSceneScope("all")} className={`px-2.5 py-1 rounded transition-colors ${sceneScope === "all" ? "bg-surface text-slate-900 font-medium shadow-technical" : "text-slate-500 hover:text-slate-900"}`}>All scenes</button>
+            <button type="button" onClick={() => setSceneScope("active")} className={`px-2.5 py-1 rounded transition-colors ${sceneScope === "active" ? "bg-surface text-slate-900 font-medium shadow-technical" : "text-slate-500 hover:text-slate-900"}`}>{activeScene}</button>
           </div>
-
-          <div className="h-4 w-[1px] bg-border hidden sm:block" />
-
-          {/* Spectrum Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500 text-[11px] uppercase">Spectrum:</span>
-            <button
-              onClick={() => setFilterBand("all")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors ${
-                filterBand === "all" ? "bg-slate-800 text-white font-bold" : "bg-parchment-subtle text-slate-600"
-              }`}
-            >
-              All
-            </button>
-            <button
-              onClick={() => setFilterBand("sub6")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors ${
-                filterBand === "sub6" ? "bg-slate-800 text-white font-bold" : "bg-parchment-subtle text-slate-600"
-              }`}
-            >
-              Sub-6 GHz
-            </button>
-            <button
-              onClick={() => setFilterBand("mmwave")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors ${
-                filterBand === "mmwave" ? "bg-slate-800 text-white font-bold" : "bg-parchment-subtle text-slate-600"
-              }`}
-            >
-              mmWave
-            </button>
+          <div className="inline-flex rounded border border-border bg-chrome p-0.5">
+            {[{ id: "all", label: "All bands" }, { id: "sub6", label: "Sub-6 GHz" }, { id: "mmwave", label: "mmWave" }].map((band) => (
+              <button
+                key={band.id}
+                type="button"
+                onClick={() => setFilterBand(band.id as typeof filterBand)}
+                className={`px-2.5 py-1 rounded transition-colors ${filterBand === band.id ? "bg-surface text-slate-900 font-medium shadow-technical" : "text-slate-500 hover:text-slate-900"}`}
+              >
+                {band.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Experiment Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredExperiments.length === 0 ? (
-          <div className="col-span-full card-technical p-8 text-center text-slate-500 text-xs font-mono space-y-3">
-            <div>
-              {isLoading
-                ? "Querying MCP experiment store..."
-                : `No experiments found for scene "${activeScene}".`}
+      {/* Experiments Data Table */}
+      {filteredExperiments.length === 0 ? (
+        <div className="card-technical p-10 text-center space-y-3">
+          <p className="text-sm text-slate-500">
+            {isLoading ? "Loading saved experiments…" : "No experiments match the current filters."}
+          </p>
+          {!isLoading && (
+            <div className="flex items-center justify-center gap-2">
+              {sceneScope === "active" && experiments.length > 0 && (
+                <button type="button" onClick={() => setSceneScope("all")} className="btn-secondary">
+                  Show all scenes
+                </button>
+              )}
+              <Link to="/radio-maps" className="btn-primary py-1.5 text-xs">
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Create Radio Map</span>
+              </Link>
             </div>
-            {!isLoading && (
-              <div className="pt-2">
-                <Link
-                  to="/radio-maps"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-rust hover:bg-rust-hover text-white text-xs font-semibold tracking-wide transition-colors shadow-technical"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Execute First Radio Map Simulation in {activeScene}</span>
-                </Link>
-              </div>
-            )}
+          )}
+        </div>
+      ) : (
+        <div className="card-technical overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border bg-chrome text-slate-500 font-medium">
+                  <th className="py-2.5 px-4">Experiment</th>
+                  <th className="py-2.5 px-4">Scene</th>
+                  <th className="py-2.5 px-4">Frequency</th>
+                  <th className="py-2.5 px-4">Grid</th>
+                  <th className="py-2.5 px-4 w-36">Coverage</th>
+                  <th className="py-2.5 px-4">Mean RSS</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredExperiments.map((exp) => {
+                  const covPct = exp.coverage_percentage ?? 0;
+                  return (
+                    <tr key={exp.experiment_id} className="table-row-hover">
+                      <td className="py-2.5 px-4 max-w-[220px]">
+                        <div className="font-medium text-slate-900 truncate text-[13px]">
+                          {exp.experiment_name || exp.experiment_id}
+                        </div>
+                        {exp.experiment_name && (
+                          <div className="text-[10px] font-mono text-slate-400 truncate tabular-nums">
+                            {exp.experiment_id}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-slate-700 text-[12px]">{exp.scene_name}</td>
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-800 text-[12px]">
+                        {(exp.frequency_hz / 1e9).toFixed(2)} GHz
+                      </td>
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-700 text-[12px]">
+                        {exp.grid_dimensions?.join("×")} ({exp.total_cells})
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 bg-border rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-signal-emerald rounded-full"
+                              style={{ width: `${Math.min(100, covPct)}%` }}
+                            />
+                          </div>
+                          <span className="font-mono tabular-nums text-[11px] text-signal-emerald shrink-0">
+                            {covPct.toFixed(1)}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 font-mono tabular-nums font-medium text-cobalt text-[12px]">
+                        {exp.mean_rss_dbm?.toFixed(2)} dBm
+                      </td>
+                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(exp.experiment_id)}
+                          className="text-cobalt hover:text-cobalt-hover font-medium"
+                        >
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        ) : (
-          filteredExperiments.map((exp) => (
-            <div
-              key={exp.experiment_id}
-              className="card-technical p-4 flex flex-col justify-between hover:border-border-dark transition-all group"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div>
-                    <h3 className="text-xs font-bold font-mono text-rust group-hover:underline truncate max-w-[220px]">
-                      {exp.experiment_name || exp.experiment_id}
-                    </h3>
-                    <span className="text-[10px] font-mono text-slate-400 block truncate">
-                      {exp.experiment_id}
-                    </span>
-                  </div>
-                  <span className="badge-tech bg-parchment-subtle text-slate-700">
-                    {(exp.frequency_hz / 1e9).toFixed(2)} GHz
-                  </span>
-                </div>
+        </div>
+      )}
 
-                <div className="space-y-1.5 text-[11px] font-mono text-slate-600 bg-parchment-subtle/60 p-2.5 rounded border border-border/70 my-3">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Scene:</span>
-                    <span className="font-semibold text-slate-800">{exp.scene_name}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Grid Dim:</span>
-                    <span className="font-semibold text-slate-800">
-                      {exp.grid_dimensions?.join("×")} ({exp.total_cells} cells)
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Mean RSS:</span>
-                    <span className="font-semibold text-rust">{exp.mean_rss_dbm?.toFixed(2)} dBm</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Coverage:</span>
-                    <span className="font-semibold text-green-700">{exp.coverage_percentage?.toFixed(1)}%</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-border/80 flex items-center justify-between text-xs">
-                <button
-                  onClick={() => setSelectedId(exp.experiment_id)}
-                  className="text-slate-800 font-semibold hover:text-rust flex items-center gap-1"
-                >
-                  <span>Inspect Details</span>
-                  <ExternalLink className="w-3 h-3" />
-                </button>
-
-                <button
-                  onClick={() => navigate("/compare")}
-                  className="text-slate-500 hover:text-slate-800 flex items-center gap-1"
-                >
-                  <GitCompare className="w-3 h-3" />
-                  <span>Compare</span>
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Experiment Details Modal / Drawer */}
+      {/* Right-side Slide-over Inspection Drawer */}
       {selectedId && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg shadow-2xl border border-border max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="p-4 border-b border-border flex items-center justify-between bg-parchment-sidebar">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold font-mono text-slate-900">
-                    Experiment Details: {selectedId}
+        <>
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/30"
+            onClick={closeDrawer}
+          />
+          {/* Drawer */}
+          <div className="fixed right-0 top-0 inset-y-0 z-50 w-full max-w-2xl bg-surface border-l border-border shadow-panel flex flex-col">
+            {/* Drawer Header */}
+            <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3 bg-chrome shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-base font-semibold text-slate-900 truncate">
+                    {details?.experiment_name || selectedId}
                   </h2>
-                  <span className="badge-tech bg-white">
-                    {details ? `${(details.frequency_hz / 1e9).toFixed(2)} GHz` : ""}
-                  </span>
+                  {details && (
+                    <span className="badge-tech tabular-nums">{(details.frequency_hz / 1e9).toFixed(2)} GHz</span>
+                  )}
                 </div>
-                <span className="text-[11px] font-mono text-slate-500">
-                  {details?.experiment_name || "Unnamed Experiment"}
-                </span>
+                <span className="text-xs font-mono text-slate-500 block mt-0.5 truncate tabular-nums">{selectedId}</span>
               </div>
               <button
-                onClick={() => setSelectedId(null)}
-                className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-parchment transition-colors"
+                type="button"
+                onClick={closeDrawer}
+                aria-label="Close details"
+                className="p-1.5 rounded text-slate-400 hover:text-slate-700 hover:bg-border-subtle transition-colors shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Modal Content */}
-            <div className="p-5 overflow-y-auto space-y-4">
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
               {detailsLoading || !details ? (
-                <div className="p-8 text-center text-xs font-mono text-slate-500">
-                  Loading experiment metadata and heatmaps...
+                <div className="py-16 text-center text-sm text-slate-400">
+                  Loading experiment metadata and heatmaps…
                 </div>
               ) : (
                 <>
-                  {/* Generated Heatmaps */}
-                  <div>
-                    <h4 className="text-xs font-mono font-bold text-slate-700 uppercase mb-2">
-                      Generated Scientific Visualizations
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {details.artifact_paths?.rss_heatmap ? (
-                        <div className="card-technical p-2 bg-slate-900 border-slate-800 text-center">
-                          <span className="text-[10px] font-mono text-slate-400 block mb-1">
-                            Received Signal Strength (RSS dBm)
-                          </span>
+                  {/* Heatmaps */}
+                  {(details.artifact_paths?.rss_heatmap || details.artifact_paths?.path_gain_heatmap) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {details.artifact_paths?.rss_heatmap && (
+                        <div className="rounded bg-viewport-bg border border-viewport-border p-2.5 text-center">
+                          <span className="text-[11px] text-slate-400 block mb-1.5">RSS (dBm)</span>
                           <img
                             src={mcpClient.getArtifactUrl(details.artifact_paths.rss_heatmap)}
                             alt="RSS Heatmap"
-                            className="max-h-52 w-auto mx-auto object-contain rounded"
+                            className="max-h-56 w-auto mx-auto object-contain rounded"
                           />
                         </div>
-                      ) : null}
-
-                      {details.artifact_paths?.path_gain_heatmap ? (
-                        <div className="card-technical p-2 bg-slate-900 border-slate-800 text-center">
-                          <span className="text-[10px] font-mono text-slate-400 block mb-1">
-                            Path Gain (dB)
-                          </span>
+                      )}
+                      {details.artifact_paths?.path_gain_heatmap && (
+                        <div className="rounded bg-viewport-bg border border-viewport-border p-2.5 text-center">
+                          <span className="text-[11px] text-slate-400 block mb-1.5">Path Gain (dB)</span>
                           <img
                             src={mcpClient.getArtifactUrl(details.artifact_paths.path_gain_heatmap)}
                             alt="Path Gain Heatmap"
-                            className="max-h-52 w-auto mx-auto object-contain rounded"
+                            className="max-h-56 w-auto mx-auto object-contain rounded"
                           />
                         </div>
-                      ) : null}
+                      )}
+                    </div>
+                  )}
+
+                  {/* Specs */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div className="p-3.5 rounded border border-border bg-chrome space-y-2">
+                      <div className="font-semibold text-slate-700 text-[11px] uppercase tracking-wider">Transmitter &amp; RF</div>
+                      {[
+                        ["Scene", details.scene_name],
+                        ["TX Position", `[${details.tx_position?.join(", ")}] m`],
+                        ["TX Power", `${details.tx_power_dbm} dBm`],
+                        ["Antenna", `${details.antenna_type} (${details.polarization})`],
+                      ].map(([k, v]) => (
+                        <div key={k} className="flex justify-between">
+                          <span className="text-slate-500">{k}</span>
+                          <span className="font-mono text-slate-900 tabular-nums">{v}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-3.5 rounded border border-border bg-chrome space-y-2">
+                      <div className="font-semibold text-slate-700 text-[11px] uppercase tracking-wider">Grid &amp; Coverage</div>
+                      {[
+                        ["Height (Z)", `${details.measurement_height} m`],
+                        ["Valid / Total", `${details.valid_cells} / ${details.total_cells}`],
+                        ["Coverage", `${details.coverage_percentage?.toFixed(1)}%`],
+                        ["Mean RSS", `${details.mean_rss_dbm?.toFixed(2)} dBm`],
+                      ].map(([k, v]) => (
+                        <div key={k} className="flex justify-between">
+                          <span className="text-slate-500">{k}</span>
+                          <span className="font-mono font-semibold text-slate-900 tabular-nums">{v}</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
-                  {/* Metadata Specification Table */}
-                  <div className="grid grid-cols-2 gap-4 text-xs font-mono">
-                    <div className="p-3 bg-parchment-subtle/70 rounded border border-border/80 space-y-1">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-                        Transmitter & RF Specs
-                      </span>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">TX Position:</span>
-                        <span className="text-slate-800 font-semibold">[{details.tx_position?.join(", ")}]m</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">TX Power:</span>
-                        <span className="text-slate-800 font-semibold">{details.tx_power_dbm} dBm</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Antenna:</span>
-                        <span className="text-slate-800 font-semibold">{details.antenna_type} ({details.polarization})</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Height (Z):</span>
-                        <span className="text-slate-800 font-semibold">{details.measurement_height} m</span>
-                      </div>
-                    </div>
-
-                    <div className="p-3 bg-parchment-subtle/70 rounded border border-border/80 space-y-1">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-                        Grid & Coverage Metrics
-                      </span>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Total Cells:</span>
-                        <span className="text-slate-800 font-semibold">{details.total_cells}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Valid Cells:</span>
-                        <span className="text-slate-800 font-semibold">{details.valid_cells}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Coverage:</span>
-                        <span className="text-green-700 font-semibold">{details.coverage_percentage?.toFixed(1)}%</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Mean RSS:</span>
-                        <span className="text-rust font-semibold">{details.mean_rss_dbm?.toFixed(2)} dBm</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Array Shapes in NPZ */}
-                  <div className="p-3 bg-parchment-subtle/40 rounded border border-border/80 text-[11px] font-mono">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-                      Archived Numerical Array Shapes (NPZ)
-                    </span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {details.array_shapes &&
-                        Object.entries(details.array_shapes).map(([name, shape]) => (
-                          <div key={name} className="flex justify-between bg-white px-2 py-1 rounded border border-border">
-                            <span className="text-slate-600 truncate">{name}:</span>
-                            <span className="text-slate-900 font-bold">[{shape.join("×")}]</span>
+                  {/* Array Shapes */}
+                  {details.array_shapes && Object.keys(details.array_shapes).length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Stored Arrays</div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] font-mono">
+                        {Object.entries(details.array_shapes).map(([name, shape]) => (
+                          <div key={name} className="flex justify-between bg-chrome px-2.5 py-1.5 rounded border border-border">
+                            <span className="text-slate-500 truncate">{name}</span>
+                            <span className="text-slate-900 font-semibold tabular-nums">[{(shape as number[]).join("×")}]</span>
                           </div>
                         ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </>
               )}
             </div>
 
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-border flex items-center justify-between bg-parchment-sidebar">
-              <span className="text-[11px] font-mono text-slate-500">
-                Persistence Format: IEEE-754 Compressed NPZ + JSON
-              </span>
-              <button
-                onClick={() => {
-                  setSelectedId(null);
-                  navigate("/compare");
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-rust hover:bg-rust-hover text-white text-xs font-semibold tracking-wide transition-colors"
-              >
-                <GitCompare className="w-3.5 h-3.5" />
-                <span>Select for Comparison</span>
-              </button>
+            {/* Drawer Footer */}
+            <div className="px-5 py-3.5 border-t border-border flex items-center justify-end gap-2 bg-chrome shrink-0">
+              <button type="button" onClick={closeDrawer} className="btn-secondary">Close</button>
             </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );
 }
-

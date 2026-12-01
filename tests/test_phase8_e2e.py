@@ -36,7 +36,6 @@ from radio_map_config import RadioMapConfig
 from radio_map_result import RadioMapResult
 from radio_map_formatter import RadioMapFormatter
 from experiment_store import ExperimentStore
-from experiment_comparator import ExperimentComparator, ComparisonResult
 from mcp_server import ToolError, create_mcp_server
 
 
@@ -125,7 +124,6 @@ class TestPhase8EndToEnd(unittest.TestCase):
         """Create an isolated temporary storage directory for every test."""
         self.test_dir = tempfile.mkdtemp(prefix="sionna_test_p8_")
         self.store = ExperimentStore(storage_dir=self.test_dir)
-        self.comparator = ExperimentComparator(experiment_store=self.store)
 
     def tearDown(self):
         """Clean up temporary test directory."""
@@ -218,99 +216,6 @@ class TestPhase8EndToEnd(unittest.TestCase):
         self.assertEqual(snapshot_meta_a["tx_power_dbm"], details_a_post["tx_power_dbm"])
 
     # =========================================================================
-    # Step 4: Real Experiment Comparison & Numerical Spot-Checks
-    # =========================================================================
-
-    def test_e2e_comparison_numerical_spot_check(self):
-        """Perform end-to-end experiment comparison with explicit numerical spot-checks."""
-        # Baseline A (30 dBm) and Modified B (40 dBm = +10 dB higher power)
-        result_a = _build_synthetic_radio_map_result(tx_power_dbm=30.0, ny=6, nx=6, include_shadow=True)
-        result_b = _build_synthetic_radio_map_result(tx_power_dbm=40.0, ny=6, nx=6, include_shadow=True)
-
-        id_a = self.store.save_experiment(result_a, experiment_name="exp_A")
-        id_b = self.store.save_experiment(result_b, experiment_name="exp_B")
-
-        # Run comparison with heatmaps enabled
-        comp = self.comparator.compare_experiments(id_a, id_b, generate_heatmaps=True)
-        self.assertIsInstance(comp, ComparisonResult)
-        self.assertEqual(comp.difference_convention, "B - A (Experiment B minus Experiment A)")
-
-        # 1. Spot-check finite cells: delta_rss should be exactly +10.0 dB (B - A)
-        # Check cell (3, 3)
-        expected_diff_rss = result_b.rss_dbm[3, 3] - result_a.rss_dbm[3, 3]
-        self.assertAlmostEqual(expected_diff_rss, 10.0, places=4)
-        self.assertAlmostEqual(comp.delta_rss_dbm[3, 3], 10.0, places=4)
-
-        # Check cell (4, 5)
-        expected_diff_gain = result_b.path_gain_db[4, 5] - result_a.path_gain_db[4, 5]
-        self.assertAlmostEqual(expected_diff_gain, 0.0, places=4)
-        self.assertAlmostEqual(comp.delta_path_gain_db[4, 5], 0.0, places=4)
-
-        # 2. Spot-check invalid / shadow cells (0, 0): must be masked as NaN
-        self.assertTrue(np.isnan(comp.delta_rss_dbm[0, 0]))
-        self.assertTrue(np.isnan(comp.delta_path_gain_db[0, 0]))
-        self.assertFalse(comp.valid_mask[0, 0])
-
-        # 3. Check statistical metrics
-        rss_metrics = comp.rss_metrics
-        self.assertEqual(rss_metrics["total_cells"], 36)
-        self.assertEqual(rss_metrics["invalid_cells"], 4)  # 2x2 shadow corner
-        self.assertEqual(rss_metrics["valid_cells"], 32)
-        self.assertAlmostEqual(rss_metrics["mean_difference"], 10.0, places=4)
-        self.assertEqual(rss_metrics["b_stronger_cells"], 32)
-        self.assertEqual(rss_metrics["b_weaker_cells"], 0)
-        self.assertEqual(rss_metrics["equal_cells"], 0)
-
-        # Path gain difference metrics: identical geometry, so all valid cells are equal
-        gain_metrics = comp.path_gain_metrics
-        self.assertEqual(gain_metrics["equal_cells"], 32)
-        self.assertAlmostEqual(gain_metrics["mean_difference"], 0.0, places=4)
-
-        # 4. Check generated heatmaps on disk
-        self.assertIn("rss_diff_heatmap", comp.heatmap_paths)
-        self.assertIn("path_gain_diff_heatmap", comp.heatmap_paths)
-        self.assertTrue(os.path.isfile(comp.heatmap_paths["rss_diff_heatmap"]))
-        self.assertTrue(os.path.isfile(comp.heatmap_paths["path_gain_diff_heatmap"]))
-
-    def test_e2e_comparison_disabled_heatmaps_creates_no_artifacts(self):
-        """Verify that generate_heatmaps=False generates no PNG files and returns empty paths."""
-        result_a = _build_synthetic_radio_map_result(tx_power_dbm=30.0, ny=4, nx=4)
-        result_b = _build_synthetic_radio_map_result(tx_power_dbm=35.0, ny=4, nx=4)
-
-        id_a = self.store.save_experiment(result_a)
-        id_b = self.store.save_experiment(result_b)
-
-        comp = self.comparator.compare_experiments(id_a, id_b, generate_heatmaps=False)
-        self.assertEqual(comp.heatmap_paths, {})
-        self.assertFalse(comp.heatmaps_available.get("rss_diff_heatmap", False))
-        self.assertFalse(comp.heatmaps_available.get("path_gain_diff_heatmap", False))
-
-        # Confirm no PNG files created in comparator output directory
-        if os.path.exists(self.comparator.output_dir):
-            files = [f for f in os.listdir(self.comparator.output_dir) if f.endswith(".png")]
-            self.assertEqual(len(files), 0)
-
-    def test_e2e_comparison_spatial_mismatch_rejection(self):
-        """Verify that incompatible spatial grids are rejected with informative errors."""
-        res_a = _build_synthetic_radio_map_result(scene_name="scene_alpha", cell_size=1.0)
-        res_b = _build_synthetic_radio_map_result(scene_name="scene_beta", cell_size=1.0)
-        res_c = _build_synthetic_radio_map_result(scene_name="scene_alpha", cell_size=2.0)
-
-        id_a = self.store.save_experiment(res_a)
-        id_b = self.store.save_experiment(res_b)
-        id_c = self.store.save_experiment(res_c)
-
-        # Different scenes
-        with self.assertRaises(ValueError) as ctx:
-            self.comparator.compare_experiments(id_a, id_b)
-        self.assertIn("scene_name differs", str(ctx.exception))
-
-        # Different cell sizes
-        with self.assertRaises(ValueError) as ctx:
-            self.comparator.compare_experiments(id_a, id_c)
-        self.assertIn("cell_size differs", str(ctx.exception))
-
-    # =========================================================================
     # Step 7: Deployment-Readiness & Security Safeguards
     # =========================================================================
 
@@ -347,34 +252,6 @@ class TestPhase8EndToEnd(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             self.store.get_experiment_details(exp_id)
         self.assertIn("Corrupted or invalid metadata JSON", str(ctx.exception))
-
-    def test_e2e_json_serialization_of_non_finite_values(self):
-        """Verify that non-finite floats (-inf, inf, nan) in comparison arrays serialize cleanly to JSON null."""
-        # Baseline with shadow region producing -inf in raw arrays and NaNs in difference arrays
-        res_a = _build_synthetic_radio_map_result(tx_power_dbm=30.0, ny=4, nx=4, include_shadow=True)
-        res_b = _build_synthetic_radio_map_result(tx_power_dbm=35.0, ny=4, nx=4, include_shadow=True)
-
-        id_a = self.store.save_experiment(res_a)
-        id_b = self.store.save_experiment(res_b)
-
-        comp = self.comparator.compare_experiments(id_a, id_b, generate_heatmaps=False)
-        payload = comp.to_dict(include_full_arrays=True)
-
-        # Confirm payload contains None instead of NaN in difference matrices
-        delta_rss = payload["delta_rss_dbm"]
-        self.assertIsNone(delta_rss[0][0])  # Unreachable cell
-
-        # Standard Python json.dumps without error
-        json_str = json.dumps(payload)
-        self.assertIsInstance(json_str, str)
-        self.assertNotIn("NaN", json_str)
-        self.assertNotIn("Infinity", json_str)
-        self.assertIn("null", json_str)
-
-        # Roundtrip parse
-        parsed = json.loads(json_str)
-        self.assertIsNone(parsed["delta_rss_dbm"][0][0])
-        self.assertAlmostEqual(parsed["delta_rss_dbm"][3][3], 5.0, places=4)
 
     # =========================================================================
     # Step 6: Point-to-Point Regression Verification

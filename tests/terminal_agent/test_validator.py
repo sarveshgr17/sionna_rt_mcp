@@ -2,7 +2,6 @@
 
 import unittest
 from src.terminal_agent.validator import (
-    validate_compare_experiments_args,
     validate_coordinates,
     validate_get_experiment_args,
     validate_radio_map_args,
@@ -90,24 +89,6 @@ class TestValidator(unittest.TestCase):
         res3 = validate_get_experiment_args({}, last_exp_id="exp_context_1")
         self.assertTrue(res3.is_valid)
         self.assertEqual(res3.arguments["experiment_id"], "exp_context_1")
-
-    def test_06_compare_experiments_validation(self):
-        # Both IDs present
-        res = validate_compare_experiments_args({"experiment_id_a": "exp_a", "experiment_id_b": "exp_b"})
-        self.assertTrue(res.is_valid)
-
-        # One ID missing
-        res2 = validate_compare_experiments_args({"experiment_id_a": "exp_a"})
-        self.assertFalse(res2.is_valid)
-        self.assertTrue(res2.needs_clarification)
-        self.assertEqual(res2.missing_param, "experiment_id_b")
-
-        # Both IDs missing
-        res3 = validate_compare_experiments_args({})
-        self.assertFalse(res3.is_valid)
-        self.assertTrue(res3.needs_clarification)
-        self.assertEqual(res3.missing_param, "experiment_id_a")
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -76,16 +76,6 @@ class TestIntentRecognition(unittest.TestCase):
         for q in queries:
             self.assertEqual(classify_intent(q), IntentType.GET_EXPERIMENT_DETAILS, f"Failed for: {q}")
 
-    def test_07_compare_experiments_intents(self):
-        queries = [
-            "Compare experiment A with experiment B",
-            "compare experiment_20261101_111 with experiment_20261101_222",
-            "Generate difference heatmaps for these experiments",
-            "diff between experiment_1 and experiment_2",
-        ]
-        for q in queries:
-            self.assertEqual(classify_intent(q), IntentType.COMPARE_EXPERIMENTS, f"Failed for: {q}")
-
     def test_08_cli_commands(self):
         self.assertEqual(classify_intent("/help"), IntentType.HELP)
         self.assertEqual(classify_intent("help"), IntentType.HELP)

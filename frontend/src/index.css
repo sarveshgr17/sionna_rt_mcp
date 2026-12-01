@@ -4,37 +4,109 @@
 
 @layer base {
   body {
-    background-color: #FBF9F5;
-    color: #1E293B;
+    background-color: #F8FAFC;
+    color: #0F172A;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  input[type="number"] {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Scientific Industrial Custom Scrollbars */
+/* ── Cool Slate Scrollbars ───────────────────────────────────────────────── */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #F1EDE4;
+  background: #F1F5F9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #D5CEBF;
+  background: #CBD5E1;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #B8B0A0;
+  background: #94A3B8;
 }
 
-/* Technical Label & Monospace Badges */
-.badge-tech {
-  @apply font-mono text-[10px] tracking-wider uppercase px-1.5 py-0.5 rounded border border-border bg-parchment-subtle text-slate-700 font-medium;
-}
+@layer components {
+  /* ── Surface card ──────────────────────────────────────────────────────── */
+  .card-technical {
+    @apply bg-surface border border-border rounded shadow-technical;
+  }
 
-.badge-green {
-  @apply font-mono text-[10px] tracking-wider uppercase px-2 py-0.5 rounded-full border border-green-200 bg-green-50 text-green-700 font-semibold inline-flex items-center gap-1.5;
-}
+  /* ── Monospace ID/metric badge ─────────────────────────────────────────── */
+  .badge-tech {
+    @apply font-mono text-[11px] px-2 py-0.5 rounded border border-border bg-chrome text-slate-700 font-medium inline-flex items-center gap-1 tabular-nums;
+  }
 
-.card-technical {
-  @apply bg-white border border-border rounded-md shadow-technical;
-}
+  /* ── Type badge variants ───────────────────────────────────────────────── */
+  .badge-cobalt {
+    @apply text-[11px] px-2 py-0.5 rounded border border-cobalt-border bg-cobalt-tint text-cobalt font-medium font-mono inline-flex items-center tabular-nums;
+  }
 
+  .badge-cyan {
+    @apply text-[11px] px-2 py-0.5 rounded border border-sky-200 bg-signal-cyanBg text-signal-cyan font-medium font-mono inline-flex items-center tabular-nums;
+  }
+
+  .badge-emerald {
+    @apply text-[11px] px-2 py-0.5 rounded border border-emerald-200 bg-signal-emeraldBg text-signal-emerald font-medium inline-flex items-center;
+  }
+
+  .badge-amber {
+    @apply text-[11px] px-2 py-0.5 rounded border border-amber-200 bg-signal-amberBg text-signal-amber font-medium inline-flex items-center;
+  }
+
+  .badge-crimson {
+    @apply text-[11px] px-2 py-0.5 rounded border border-red-200 bg-signal-crimsonBg text-signal-crimson font-medium inline-flex items-center;
+  }
+
+  /* ── Form elements ─────────────────────────────────────────────────────── */
+  .field-label {
+    @apply block text-xs font-medium text-slate-600 mb-1.5;
+  }
+
+  .field-input {
+    @apply w-full text-sm px-2.5 py-1.5 rounded border border-border bg-surface text-slate-800
+           placeholder:text-slate-400
+           focus:outline-none focus:ring-2 focus:ring-cobalt/20 focus:border-cobalt
+           transition-colors;
+  }
+
+  .field-input-mono {
+    @apply field-input font-mono tabular-nums text-[13px];
+  }
+
+  /* ── Action buttons ────────────────────────────────────────────────────── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded
+           bg-cobalt hover:bg-cobalt-hover active:bg-cobalt-dark
+           text-white text-sm font-semibold tracking-tight
+           transition-colors shadow-technical
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded
+           border border-border bg-surface hover:bg-chrome
+           text-slate-700 hover:text-slate-900 text-xs font-medium
+           transition-colors shadow-technical
+           disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+
+  /* ── Dense data-table rows ─────────────────────────────────────────────── */
+  .table-row-hover {
+    @apply hover:bg-cobalt-tint/40 transition-colors cursor-pointer;
+  }
+
+  /* ── Viewport / dark code surfaces ────────────────────────────────────── */
+  .viewport-surface {
+    @apply bg-viewport-bg text-viewport-text font-mono text-xs;
+  }
+
+  /* ── Section micro-label ───────────────────────────────────────────────── */
+  .section-label {
+    @apply text-[10px] font-semibold tracking-widest text-slate-400 uppercase px-3 py-2;
+  }
+}
